@@ -5,8 +5,8 @@ model: resnet18
 num_classes: 10
 
 data_root: data
-split_dir: CIFAR-10-Train-Valid-Split
-train_dir: CIFAR-10-Train-Valid-Split     # override per run with --dataset_id LN-10-S1 --variant cleaned
+split_dir: "CIFAR-10-Train-Valid-Split (also has original test_batch)"
+train_dir: "CIFAR-10-Train-Valid-Split (also has original test_batch)"   # override per run with --dataset_id LN-10-S1 --variant cleaned
 
 train_subset: null
 valid_subset: null

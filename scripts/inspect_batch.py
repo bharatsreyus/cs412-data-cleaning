@@ -1,10 +1,10 @@
 #!/usr/bin/env python
 """Look inside one of the team's batch files. Needs only numpy (no torch).
 
-  python scripts/inspect_batch.py "data/CIFAR-10-Train-Valid-Split/train_batch"
+  python scripts/inspect_batch.py "data/CIFAR-10-Train-Valid-Split (also has original test_batch)/train_batch"
   python scripts/inspect_batch.py "data/CIFAR-10-Label_Noise-ALL/Corrupted Datasets/noise_10/seed_0" \
-      --against "data/CIFAR-10-Train-Valid-Split/train_batch"
-  python scripts/inspect_batch.py --dataset_id LN-10-S1 --variant cleaned --against data/CIFAR-10-Train-Valid-Split/train_batch
+      --against "data/CIFAR-10-Train-Valid-Split (also has original test_batch)/train_batch"
+  python scripts/inspect_batch.py --dataset_id LN-10-S1 --variant cleaned --against "data/CIFAR-10-Train-Valid-Split (also has original test_batch)/train_batch"
 
 Prints keys, shapes, label histogram and the metadata.json summary. With --against <clean train_batch>
 it also counts how many labels differ from the clean split (= corrupted labels still in the set), which

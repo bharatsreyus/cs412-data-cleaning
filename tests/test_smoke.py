@@ -18,6 +18,9 @@ from src.batches import ground_truth_mask, load_batch, subset_indices, tracker_p
 from src.utils import append_csv_row, load_config  # noqa: E402
 
 
+SPLIT_DIR = "CIFAR-10-Train-Valid-Split (also has original test_batch)"   # exact Drive folder name
+
+
 # ---- helpers -------------------------------------------------------------------------------
 def write_batch(path: Path, n: int, seed: int, labels=None, str_keys=True):
     """Write a CIFAR-10-style pickle with random images. Returns the labels."""
@@ -34,7 +37,7 @@ def write_batch(path: Path, n: int, seed: int, labels=None, str_keys=True):
 
 
 def make_fake_data_root(root: Path, n_train=64, n_valid=32, n_test=32):
-    split = root / "CIFAR-10-Train-Valid-Split"
+    split = root / SPLIT_DIR
     write_batch(split / "train_batch", n_train, seed=1)
     write_batch(split / "valid_batch", n_valid, seed=2)
     write_batch(split / "test_batch", n_test, seed=3)
@@ -96,6 +99,7 @@ def test_configs_load_and_csv(tmp_path):
     for name in ("debug", "custom_cnn", "resnet18"):
         cfg = load_config(REPO_ROOT / "configs" / f"{name}.yaml")
         assert cfg["model"] in ("custom_cnn", "resnet18") and cfg["epochs"] >= 1
+        assert cfg["split_dir"] == SPLIT_DIR, f"{name}.yaml split_dir must match the Drive folder name"
     csv_path = tmp_path / "results.csv"
     append_csv_row(csv_path, {"run_id": "X", "test_acc": 0.5, "ignored_key": 1})
     append_csv_row(csv_path, {"run_id": "Y", "test_acc": None})

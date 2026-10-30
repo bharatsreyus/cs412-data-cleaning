@@ -8,7 +8,7 @@ Minimum for the smoke test and the clean baselines (~186 MB):
 
 ```
 data/
-└── CIFAR-10-Train-Valid-Split/
+└── CIFAR-10-Train-Valid-Split (also has original test_batch)/
     ├── split_metadata.json      # seed 1234567, 80/20 -> 40,000 train / 10,000 valid
     ├── train_batch              # 40,000 images
     ├── valid_batch              # 10,000 images

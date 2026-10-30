@@ -1,0 +1,2 @@
+run_id,label,model,train_dir,train_seed,git_commit,git_dirty,config,train_size,valid_size,test_size,epochs,val_acc_final,val_acc_best,best_epoch,test_acc,n_corrupted_in_train,runtime_s,device,torch,timestamp,notes
+DEBUG,,custom_cnn,CIFAR-10-Train-Valid-Split (also has original test_batch),1,unknown,,configs\debug.yaml,512,1000,1000,2,0.144,0.144,2,0.147,0,17.0,cpu,2.15.0+cpu,2026-10-30T00:25:26,

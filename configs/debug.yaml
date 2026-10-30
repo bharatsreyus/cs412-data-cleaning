@@ -5,8 +5,8 @@ model: custom_cnn
 num_classes: 10
 
 data_root: data                           # local mirror of the Drive folder "CS412 Project Datasets"
-split_dir: CIFAR-10-Train-Valid-Split     # valid_batch + test_batch ALWAYS come from here
-train_dir: CIFAR-10-Train-Valid-Split     # folder whose train_batch we train on (override with --dataset / --dataset_id)
+split_dir: "CIFAR-10-Train-Valid-Split (also has original test_batch)"   # valid_batch + test_batch ALWAYS come from here
+train_dir: "CIFAR-10-Train-Valid-Split (also has original test_batch)"   # folder whose train_batch we train on (override with --dataset / --dataset_id)
 
 train_subset: 512                         # null = use everything
 valid_subset: 1000
