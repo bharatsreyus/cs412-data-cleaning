@@ -1,0 +1,27 @@
+# ---- Python ----
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# ---- Data and run outputs live on Google Drive, never in git ----
+# (GitHub refuses files > 100 MB; a train_batch alone is 124 MB)
+data/*
+!data/README.md
+results/*
+!results/.gitkeep
+!results/results.csv
+*.pt
+*.pth
+*.npy
+*.npz
+*.ckpt
+
+# ---- OS / editors ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

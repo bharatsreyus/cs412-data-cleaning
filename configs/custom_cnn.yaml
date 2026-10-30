@@ -1,0 +1,28 @@
+# FIXED TRAINING BUDGET for every Custom CNN run: clean, corrupted, cleaned and random-removal.
+# Tune these numbers ONCE on the clean validation split (RUN-01), then freeze them.
+# Never change them between datasets, or the comparison is no longer fair.
+model: custom_cnn
+num_classes: 10
+
+data_root: data
+split_dir: CIFAR-10-Train-Valid-Split
+train_dir: CIFAR-10-Train-Valid-Split     # override per run with --dataset_id LN-10-S1 --variant cleaned
+
+train_subset: null
+valid_subset: null
+test_subset: null
+
+epochs: 30
+batch_size: 128
+optimizer: sgd
+lr: 0.05
+momentum: 0.9
+nesterov: true
+weight_decay: 0.0005
+schedule: cosine
+augment: true
+amp: true
+num_workers: 2
+seed: 1                                   # override per run with --seed (training seed = dataset seed)
+device: auto
+save_checkpoint: false

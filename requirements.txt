@@ -1,0 +1,7 @@
+# Install:  pip install -r requirements.txt
+# Then freeze the exact versions you got and commit that file too:
+#          pip freeze > requirements-lock.txt
+torch
+numpy
+pyyaml
+pytest
