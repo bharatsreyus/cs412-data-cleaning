@@ -17,6 +17,8 @@ import shutil
 import sys
 from pathlib import Path
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
@@ -38,8 +40,22 @@ def parse_args(argv=None):
     p.add_argument("--results_dir", default="results", help="where run folders + results.csv go")
     p.add_argument("--label", default="", help="free text copied to results.csv, e.g. 'Custom CNN | LN-10-S1 - Cleaned'")
     p.add_argument("--notes", default="", help="free text copied to results.csv")
+    p.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
+                   help="config overrides, e.g. --set lr=0.05 weight_decay=0.001 (tuning only; real runs use the frozen yaml)")
+    p.add_argument("--skip_test", action="store_true", help="never evaluate on the test set (use for hyper-parameter tuning)")
     p.add_argument("--overwrite", action="store_true", help="allow re-running an existing run_id")
     return p.parse_args(argv)
+
+
+def parse_overrides(pairs):
+    """['lr=0.05', 'augment=false'] -> {'lr': 0.05, 'augment': False} (values parsed as YAML scalars)."""
+    out = {}
+    for item in pairs or []:
+        if "=" not in item:
+            raise SystemExit(f"--set expects KEY=VALUE, got {item!r}")
+        key, value = item.split("=", 1)
+        out[key.strip()] = yaml.safe_load(value)
+    return out
 
 
 def main(argv=None) -> int:
@@ -59,6 +75,9 @@ def main(argv=None) -> int:
         cfg["epochs"] = args.epochs
     if args.data_root:
         cfg["data_root"] = args.data_root
+    cfg.update(parse_overrides(args.set))
+    if args.skip_test:
+        cfg["skip_test"] = True
 
     results_dir = Path(args.results_dir)
     run_dir = results_dir / args.run_id
@@ -86,9 +105,11 @@ def main(argv=None) -> int:
         "config": args.config, "train_size": metrics["train_size"], "valid_size": metrics["valid_size"],
         "test_size": metrics["test_size"], "epochs": metrics["epochs"],
         "val_acc_final": round(metrics["val_acc_final"], 4), "val_acc_best": round(metrics["val_acc_best"], 4),
-        "best_epoch": metrics["best_epoch"], "test_acc": round(metrics["test_acc"], 4),
+        "best_epoch": metrics["best_epoch"],
+        "test_acc": None if metrics["test_acc"] is None else round(metrics["test_acc"], 4),
         "n_corrupted_in_train": metrics["n_corrupted_in_train"], "runtime_s": metrics["runtime_s"],
-        "device": metrics["device"], "torch": env.get("torch"), "timestamp": now_iso(), "notes": args.notes,
+        "device": metrics["device"], "torch": env.get("torch"), "timestamp": now_iso(),
+        "notes": " ".join(filter(None, [args.notes, " ".join(args.set) if args.set else ""])),
     }
     append_csv_row(results_dir / "results.csv", row)
     log(f"appended to {results_dir / 'results.csv'}")

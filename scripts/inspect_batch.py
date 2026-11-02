@@ -2,13 +2,14 @@
 """Look inside one of the team's batch files. Needs only numpy (no torch).
 
   python scripts/inspect_batch.py "data/CIFAR-10-Train-Valid-Split (also has original test_batch)/train_batch"
-  python scripts/inspect_batch.py "data/CIFAR-10-Label_Noise-ALL/Corrupted Datasets/noise_10/seed_0" \
-      --against "data/CIFAR-10-Train-Valid-Split (also has original test_batch)/train_batch"
-  python scripts/inspect_batch.py --dataset_id LN-10-S1 --variant cleaned --against "data/CIFAR-10-Train-Valid-Split (also has original test_batch)/train_batch"
+  python scripts/inspect_batch.py --dataset_id LN-10-S1 --variant cleaned
+  python scripts/inspect_batch.py --dataset_id SVHN-10-S1 --variant random
+  python scripts/inspect_batch.py "data/CIFAR-10-Label_Noise-ALL/Corrupted Datasets/noise_10/seed_0"
 
-Prints keys, shapes, label histogram and the metadata.json summary. With --against <clean train_batch>
-it also counts how many labels differ from the clean split (= corrupted labels still in the set), which
-checks the assumption that row order is preserved and gives the ground truth for the cleaning metrics.
+Prints keys, shapes, label histogram and the sidecar metadata summary. For a corrupted / cleaned /
+random set it also counts how many corrupted rows are still in the set (ground truth: label diff
+against the clean split for LN, corruption_info.npz for SVHN) and compares with what the cleaner's
+own report implies. Matching numbers confirm the row-order assumption the training metrics rely on.
 """
 from __future__ import annotations
 
@@ -21,16 +22,20 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from src.batches import CLASSES, VARIANTS, load_batch, read_metadata, summarize_metadata, tracker_path  # noqa: E402
+from src.batches import (CLASSES, VARIANTS, expected_corrupted_remaining, ground_truth_mask,  # noqa: E402
+                         load_batch, read_metadata, removed_indices, summarize_metadata, tracker_path)
+
+DEFAULT_SPLIT = "CIFAR-10-Train-Valid-Split (also has original test_batch)"
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("path", nargs="?", help="batch file or the folder containing train_batch")
-    p.add_argument("--dataset_id", help="tracker id, e.g. LN-10-S1 (with --variant, instead of path)")
+    p.add_argument("--dataset_id", help="tracker id, e.g. LN-10-S1 or SVHN-30-S2 (with --variant, instead of path)")
     p.add_argument("--variant", choices=VARIANTS)
     p.add_argument("--data_root", default="data")
-    p.add_argument("--against", help="clean split train_batch to compare labels with")
+    p.add_argument("--split_dir", help=f"folder with the clean split (default: <data_root>/{DEFAULT_SPLIT})")
+    p.add_argument("--against", help="(legacy) path to the clean split train_batch; same as --split_dir <its folder>")
     args = p.parse_args(argv)
 
     if args.path:
@@ -40,6 +45,10 @@ def main(argv=None) -> int:
     else:
         p.error("give a path, or --dataset_id with --variant")
     folder = path if path.is_dir() else path.parent
+    if args.against:
+        split_dir = Path(args.against).parent
+    else:
+        split_dir = Path(args.split_dir) if args.split_dir else Path(args.data_root) / DEFAULT_SPLIT
 
     x, y, extras = load_batch(path)
     print(f"file     : {path if path.is_file() else path / 'train_batch'}")
@@ -53,29 +62,21 @@ def main(argv=None) -> int:
 
     meta = read_metadata(folder)
     if meta is not None:
-        print("metadata.json:", summarize_metadata(meta))
-        removed = meta.get("removed_indices")
-        if removed is not None:
-            print(f"   removed_indices: {len(removed)} entries, first {removed[:5]}")
+        print(f"{meta['_file']}: {summarize_metadata(meta)}")
+    removed = removed_indices(folder)
+    if removed is not None:
+        print(f"removed rows: {len(removed)} (first {removed[:5].tolist()})")
 
-    if args.against:
-        _, y_clean, _ = load_batch(args.against)
-        if len(y) == len(y_clean):
-            diff = int((y != y_clean).sum())
-            print(f"vs clean : same length ({len(y)}); labels that differ = {diff}  ({diff / len(y):.2%})")
-        elif meta is not None and meta.get("removed_indices") is not None:
-            kept = np.delete(np.arange(len(y_clean)), np.asarray(meta["removed_indices"], dtype=np.int64))
-            if len(kept) == len(y):
-                diff = int((y != y_clean[kept]).sum())
-                expected = meta.get("detection_quality", {}).get("noise_rate_after")
-                exp_txt = f", metadata implies ~{expected * len(y):.0f}" if expected is not None else ""
-                print(f"vs clean : {len(y_clean)} -> {len(y)} rows after removing {len(meta['removed_indices'])}; "
-                      f"labels still wrong = {diff}{exp_txt}")
-            else:
-                print(f"vs clean : cannot align ({len(y_clean)} clean rows minus {len(meta['removed_indices'])} "
-                      f"removed != {len(y)})")
+    if folder.resolve() != split_dir.resolve():
+        mask = ground_truth_mask(y, folder, split_dir)
+        if mask is None:
+            print("corrupted rows still in this set: cannot determine (need the clean split train_batch for LN sets, "
+                  "or corruption_info.npz from the corrupted SVHN folder)")
         else:
-            print(f"vs clean : different length ({len(y)} vs {len(y_clean)}) and no removed_indices to align with")
+            n_bad = int(mask.sum())
+            expected = expected_corrupted_remaining(meta, len(y))
+            exp_txt = f"; the cleaner's report implies {expected}" if expected is not None else ""
+            print(f"corrupted rows still in this set: {n_bad} of {len(y)} ({n_bad / len(y):.2%}){exp_txt}")
     return 0
 
 

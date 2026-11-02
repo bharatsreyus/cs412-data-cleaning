@@ -14,7 +14,8 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from src.batches import ground_truth_mask, load_batch, subset_indices, tracker_path  # noqa: E402
+from src.batches import LN_ROOT, ground_truth_mask, load_batch, subset_indices, tracker_path  # noqa: E402
+from src.runs import all_runs, seed_major, select_runs  # noqa: E402
 from src.utils import append_csv_row, load_config  # noqa: E402
 
 
@@ -49,10 +50,76 @@ def test_tracker_path():
     assert tracker_path("LN-10-S1", "corrupted") == "CIFAR-10-Label_Noise-ALL/Corrupted Datasets/noise_10/seed_0"
     assert tracker_path("ln-30-s3", "cleaned").endswith("noise_30/seed_2/clean_seed_4120123/cleanlab")
     assert tracker_path("LN-30-S2", "random").endswith("noise_30/seed_1/clean_seed_4120123/random")
-    with pytest.raises(ValueError):
-        tracker_path("SVHN-10-S1", "corrupted")  # not prepared yet
-    with pytest.raises(ValueError):
-        tracker_path("LN-10-S1", "nope")
+    assert tracker_path("SVHN-10-S1", "corrupted") == "CIFAR-10-Label_Noise-ALL/Corrupted Datasets - SVHN/seed0_rate0.1"
+    assert tracker_path("SVHN-30-S2", "cleaned") == "CIFAR-10-Label_Noise-ALL/Cleaned Datasets - SVHN/seed1_rate0.3"
+    assert tracker_path("SVHN-30-S3", "random") == "CIFAR-10-Label_Noise-ALL/Cleaned Datasets - SVHN/random_removal/seed2_rate0.3"
+    for bad in ("LN-10-S1", "nope"), ("LN-20-S1", "cleaned"), ("XX-10-S1", "cleaned"), ("LN-10-S4", "cleaned"):
+        with pytest.raises(ValueError):
+            tracker_path(*bad)
+
+
+def test_ground_truth_mask_svhn(tmp_path):
+    """SVHN sets keep their labels; the mask must come from corruption_info.npz (also for cleaned/random)."""
+    root = tmp_path / "data"
+    make_fake_data_root(root, n_train=40)
+    corrupted = root / tracker_path("SVHN-10-S1", "corrupted")
+    cleaned = root / tracker_path("SVHN-10-S1", "cleaned")
+    random_rm = root / tracker_path("SVHN-10-S1", "random")
+    _, y, _ = load_batch(root / SPLIT_DIR / "train_batch")
+    cifar_idx = np.array([3, 8, 15, 22, 30, 37])
+    write_batch(corrupted / "train_batch", 40, seed=5, labels=y)            # same labels, different images
+    corrupted.mkdir(parents=True, exist_ok=True)
+    np.savez(corrupted / "corruption_info.npz", cifar_idx=cifar_idx, svhn_idx=np.arange(6))
+    assert ground_truth_mask(y, corrupted, root / SPLIT_DIR).sum() == 6
+    removed = np.array([3, 8, 15, 1, 2])                                     # 3 of the 5 removed rows are SVHN
+    kept = np.delete(np.arange(40), removed)
+    for folder in (cleaned, random_rm):
+        write_batch(folder / "train_batch", len(kept), seed=5, labels=y[kept])
+        np.save(folder / "removed_idx.npy", removed)
+        mask = ground_truth_mask(y[kept], folder, root / SPLIT_DIR)
+        assert mask is not None and mask.sum() == 3 and len(mask) == 35
+
+
+def test_run_table():
+    runs = all_runs(baseline_seeds=(1, 2, 3))
+    assert len(runs) == 78                                   # 74 tracker rows + 2 extra baseline seeds per model
+    by_id = {r.run_id: r for r in runs}
+    assert by_id["RUN-01"].model == "custom_cnn" and by_id["RUN-01"].dataset_id is None and by_id["RUN-01"].seed == 1
+    assert by_id["RUN-38-S3"].model == "resnet18" and by_id["RUN-38-S3"].seed == 3
+    r = by_id["RUN-40"]
+    assert (r.model, r.dataset_id, r.variant, r.seed) == ("resnet18", "LN-10-S1", "cleaned", 1)
+    r = by_id["RUN-37"]
+    assert (r.model, r.dataset_id, r.variant, r.seed) == ("custom_cnn", "SVHN-30-S3", "random", 3)
+    r = by_id["RUN-74"]
+    assert (r.model, r.dataset_id, r.variant, r.seed) == ("resnet18", "SVHN-30-S3", "random", 3)
+    assert by_id["RUN-52"].dataset_id == "LN-30-S2" and by_id["RUN-52"].variant == "cleaned"
+    assert len(all_runs(baseline_seeds=(1,))) == 74
+    seed1 = select_runs(runs, seeds=[1])
+    assert len(seed1) == 26                                  # 13 per model: baseline + 4 datasets x 3 variants
+    assert len(select_runs(runs, models=["custom_cnn"], families=["LN"], seeds=[1])) == 6
+    ordered = seed_major(runs)
+    assert [r.seed for r in ordered] == sorted(r.seed for r in runs)
+    assert ordered[0].dataset_id is None                     # baselines first within a seed
+    assert ordered[2].family == "LN"                         # LN before SVHN
+
+
+def test_parse_overrides():
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    from run_experiment import parse_overrides
+
+    assert parse_overrides(["lr=0.05", "augment=false", "epochs=3", "schedule=none"]) == {
+        "lr": 0.05, "augment": False, "epochs": 3, "schedule": "none"}
+
+
+def test_run_all_dry_run(tmp_path, capsys):
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    from run_all import main as run_all_main
+
+    make_fake_data_root(tmp_path / "data")
+    rc = run_all_main(["--dry_run", "--seeds", "1", "--data_root", str(tmp_path / "data"),
+                       "--results_dir", str(tmp_path / "results")])
+    out = capsys.readouterr().out
+    assert rc == 0 and "selected 26 runs" in out and "24 missing data" in out and "TODO    RUN-01 " in out
 
 
 def test_load_batch_str_and_bytes_keys(tmp_path):

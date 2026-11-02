@@ -26,7 +26,8 @@ cs412-data-cleaning/
 │   ├── custom_cnn.yaml       FIXED budget for every Custom CNN run
 │   └── resnet18.yaml         FIXED budget for every ResNet-18 run
 ├── src/
-│   ├── batches.py            reads the batch files; maps tracker IDs (LN-10-S1) to Drive folders
+│   ├── batches.py            reads the batch files; maps tracker IDs (LN-10-S1, SVHN-30-S2) to Drive folders
+│   ├── runs.py               the 74-run table of the tracker, generated from the IDs
 │   ├── data.py               PyTorch datasets + augmentation
 │   ├── models.py             CustomCNN (1.15M params) and ResNet18 (11.2M params)
 │   ├── train.py              the training loop
@@ -34,11 +35,14 @@ cs412-data-cleaning/
 │   └── utils.py              seeding, config loading, git + environment info, results.csv
 ├── scripts/
 │   ├── run_experiment.py     THE entry point: one command = one tracker run
+│   ├── run_all.py            resumable queue over the whole run table (skips finished runs)
+│   ├── tune.py               hyper-parameter grid on the validation set, test never touched
 │   └── inspect_batch.py      prints what is inside a batch file (no torch needed)
 ├── tests/test_smoke.py       quick tests, no data needed
 ├── notebooks/colab_runner.ipynb   runs the same script on a Colab GPU
 ├── data/                     your local copy of the Drive folder  (git-ignored)
-└── results/                  one folder per run + results.csv    (run folders git-ignored, results.csv committed)
+├── results/                  one folder per run + results.csv    (run folders git-ignored, results.csv committed)
+└── results_tuning/           same layout for the tuning grid        (git-ignored except the summary csv)
 ```
 
 Experiment logic lives in `src/`, experiment *settings* live in `configs/`. To run a different
@@ -62,9 +66,9 @@ python -m pytest tests/
 Expected (the two slowest tests train a tiny model on fake data):
 
 ```
-collected 7 items
-tests\test_smoke.py .......                                   [100%]
-================= 7 passed in 11.69s =================
+collected 11 items
+tests\test_smoke.py ...........                               [100%]
+================= 11 passed in 12.3s =================
 ```
 
 Always use `python -m pip` / `python -m pytest`; the prompt shows `(.venv)` when the environment is active.
@@ -98,8 +102,19 @@ data/CIFAR-10-Label_Noise-ALL/
     └── random/                                                         LN-10-S1 random removal
 ```
 
-All 18 label-noise sets together are about 2 GB. `detectors/`, `pred_probs.npy` and `detector_config.json`
-are not needed for training. SVHN datasets are not on Drive yet.
+SVHN-injection datasets live in the same Drive folder with their own naming (`SVHN-<rate>-S<k>` lives in
+`seed<k-1>_rate0.<rate/10>`):
+
+```
+data/CIFAR-10-Label_Noise-ALL/
+├── Corrupted Datasets - SVHN/seed0_rate0.1/              SVHN-10-S1 corrupted   {train_batch, corruption_metadata.json, corruption_info.npz}
+├── Cleaned Datasets - SVHN/seed0_rate0.1/                SVHN-10-S1 cleaned     {train_batch, report.json, removed_idx.npy}
+└── Cleaned Datasets - SVHN/random_removal/seed0_rate0.1/ SVHN-10-S1 random removal
+```
+
+All 36 sets together are about 4 GB; for the seed-1 grid you need the 12 `*seed_0*` / `*seed0*` folders (~1.3 GB).
+`detectors/`, `pred_probs.npy` and `detector_config.json` are not needed for training. For an SVHN cleaned or
+random set, also download its corrupted sibling: `corruption_info.npz` is where the ground truth lives.
 
 Check any file with `inspect_batch.py`:
 
@@ -112,17 +127,38 @@ extra keys: ['batch_label', 'filenames']
 labels   : airplane=4000, automobile=4000, bird=4000, cat=4000, deer=4000, dog=4000, frog=4000, horse=4000, ship=4000, truck=4000
 ```
 
-Add `--against "<path to the clean train_batch>"` on a corrupted or cleaned set and it also reports how many
-labels differ from the clean split, i.e. how many wrong labels the set still contains.
+On a corrupted / cleaned / random set (`--dataset_id LN-10-S1 --variant cleaned`) it also reports how many
+corrupted rows are still in the set and what the cleaner's own report implies — the two numbers should match.
 
 File format: every `*_batch` is a CIFAR-10-style pickle (`data`: uint8 N×3072, `labels`: N ints).
-Corrupted sets keep the row order of the clean set; cleaned sets drop the rows listed in `metadata.json → removed_indices`.
+Corrupted sets keep the row order of the clean set; cleaned sets drop the rows listed by the cleaner
+(`metadata.json → removed_indices` for LN, `removed_idx.npy` for SVHN). Wrong labels are found by comparing
+with the clean split; injected SVHN images keep their label, so they are located via `corruption_info.npz → cifar_idx`.
 
 ---
 
-## 4. Running experiments
+## 4. Hyper-parameter tuning (once per model, validation set only)
 
-### 4.1 Smoke test first
+The budgets in `configs/custom_cnn.yaml` and `configs/resnet18.yaml` are chosen **once**, on the clean split,
+by validation accuracy, and then frozen for all runs. Fixed by design: SGD + Nesterov momentum 0.9, cosine
+schedule, batch 128, crop + flip augmentation, 30 epochs. Tuned: learning rate × weight decay.
+
+```
+python scripts\tune.py --config configs\custom_cnn.yaml        # 6 runs: lr {0.02, 0.05, 0.1} x wd {5e-4, 1e-3}
+python scripts\tune.py --config configs\resnet18.yaml
+```
+
+Each run uses `--skip_test`, so **test accuracy is never computed during tuning**. Results land in
+`results_tuning/`; the script prints a table ranked by final-epoch validation accuracy and names the winner.
+Then: write the winning `lr` / `weight_decay` into the config, commit (`Freeze custom_cnn budget: lr=0.05 wd=5e-4,
+val 0.87xx`), and do not touch it again — if a budget changes later, every run of that model must be repeated.
+Keep `results_tuning/summary_<model>.csv` for the report. Completed tuning runs are skipped on re-run.
+
+---
+
+## 5. Running experiments
+
+### 5.1 Smoke test first
 
 ```
 python scripts\run_experiment.py --config configs\debug.yaml --run_id DEBUG
@@ -143,32 +179,53 @@ Expected (numbers will differ slightly; accuracy is meaningless here):
 
 If the first line says `git=unknown`, Git is not on your PATH; install Git so each run records its commit.
 
-### 4.2 Real runs
+### 5.2 Real runs
 
 One command per tracker row. The three flags that change between runs are `--run_id`, the dataset and `--seed`:
 
 ```
-# clean baseline (RUN-01 = Custom CNN, RUN-38 = ResNet-18)
+# clean baseline (RUN-01 = Custom CNN, RUN-38 = ResNet-18), one run per training seed
 python scripts\run_experiment.py --config configs\custom_cnn.yaml --run_id RUN-01 --seed 1 --label "Custom CNN | clean"
+python scripts\run_experiment.py --config configs\custom_cnn.yaml --run_id RUN-01-S2 --seed 2 --label "Custom CNN | clean"
+python scripts\run_experiment.py --config configs\custom_cnn.yaml --run_id RUN-01-S3 --seed 3 --label "Custom CNN | clean"
 
 # any corrupted / cleaned / random-removal dataset, by tracker ID
 python scripts\run_experiment.py --config configs\resnet18.yaml --run_id RUN-40 --seed 1 --dataset_id LN-10-S1 --variant cleaned --label "ResNet-18 | LN-10-S1 - Cleaned"
 ```
 
 - `--config` picks the model **and its fixed budget**. Do not pass `--epochs` or edit the budget for a real run.
-- `--dataset_id LN-<rate>-S<k>` + `--variant corrupted | cleaned | random` resolves to the Drive folder.
+- `--dataset_id LN-<rate>-S<k>` or `SVHN-<rate>-S<k>` + `--variant corrupted | cleaned | random` resolves to the Drive folder.
 - `--seed` is the training seed. **Use the dataset's seed number**: S1 → 1, S2 → 2, S3 → 3, so that runs are paired.
-  The clean baseline uses seed 1.
+  The clean baseline has no dataset seed, so it is trained three times, with seeds 1, 2 and 3 (`RUN-01`, `RUN-01-S2`,
+  `RUN-01-S3`; likewise `RUN-38`, `RUN-38-S2`, `RUN-38-S3`). Baseline seed *k* is the clean partner of every S*k* dataset,
+  and the baseline's own std tells us which differences are just seed noise. (The tracker currently lists only
+  RUN-01 and RUN-38; the extra seeds are proposed to the team.)
 - `--label` is free text copied into results.csv (use the tracker's wording).
 - A run ID that already has a results folder is refused; add `--overwrite` only if you really mean to redo it.
 
-### 4.3 Run IDs (from the tracker's Training sheet)
+### 5.3 Many runs at once: the queue
+
+`scripts/run_all.py` generates the whole run table (next section) and works through it, **skipping every run
+that already has a `metrics.json`** — so after a crash, a reboot or a Colab disconnect you just run the same
+command again and it continues. Runs whose dataset folder is not downloaded are reported as MISSING and skipped.
+Order is seed-major: the complete seed-1 grid finishes before anything at seed 2.
+
+```
+python scripts\run_all.py --dry_run                         # list what would run; nothing starts
+python scripts\run_all.py --seeds 1                         # the seed-1 grid: 13 runs per model (midterm-report set)
+python scripts\run_all.py --seeds 1 --models custom_cnn     # laptop: CNN half      (Colab takes --models resnet18)
+python scripts\run_all.py --families LN --seeds 1 2 3       # label-noise datasets only
+```
+
+Progress is appended to `results/queue_status.csv`; an ETA is printed once the first run of each model has finished.
+
+### 5.4 Run IDs (from the tracker's Training sheet)
 
 Each dataset has three runs per model: **corrupted / cleaned / random removal**, in that order.
 
 | Dataset | Custom CNN | ResNet-18 |
 |---|---|---|
-| clean (unmodified split) | RUN-01 | RUN-38 |
+| clean (unmodified split), seeds 1 / 2 / 3 | RUN-01 / RUN-01-S2 / RUN-01-S3 | RUN-38 / RUN-38-S2 / RUN-38-S3 |
 | LN-10-S1 | RUN-02 / 03 / 04 | RUN-39 / 40 / 41 |
 | LN-10-S2 | RUN-05 / 06 / 07 | RUN-42 / 43 / 44 |
 | LN-10-S3 | RUN-08 / 09 / 10 | RUN-45 / 46 / 47 |
@@ -185,7 +242,7 @@ Each dataset has three runs per model: **corrupted / cleaned / random removal**,
 Example: RUN-52 = ResNet-18, LN-30-S2, cleaned →
 `--config configs\resnet18.yaml --run_id RUN-52 --seed 2 --dataset_id LN-30-S2 --variant cleaned`
 
-### 4.4 On a GPU (Colab)
+### 5.5 On a GPU (Colab)
 
 Open `notebooks/colab_runner.ipynb` in Colab with a GPU runtime. It mounts Drive, clones this repo and runs
 the **same** `run_experiment.py` with two extra flags:
@@ -195,12 +252,14 @@ the **same** `run_experiment.py` with two extra flags:
 --results_dir "/content/drive/MyDrive/cs412-results"             # so run folders survive the Colab session
 ```
 
-Nothing else changes between a laptop and a GPU. Rough cost per run on a T4 at the current budget:
-Custom CNN a few minutes, ResNet-18 about 10–15 minutes.
+Nothing else changes between a laptop and a GPU. Rough cost per run at the current budget: on a T4
+Custom CNN ~3 min, ResNet-18 ~7–10 min; on a GTX 1650 Ti laptop ~10 and ~20 min. **On Windows, PyPI installs
+the CPU-only torch** — install the CUDA build or every run is 20× slower:
+`python -m pip uninstall -y torch` then `python -m pip install torch --index-url https://download.pytorch.org/whl/cu126`.
 
 ---
 
-## 5. How results are recorded
+## 6. How results are recorded
 
 Every run writes `results/<RUN-ID>/`:
 
@@ -220,8 +279,9 @@ epochs, val_acc_final, val_acc_best, best_epoch, test_acc, n_corrupted_in_train,
 ```
 
 `test_acc` is the accuracy of the **final-epoch** model (fixed budget, no early stopping on the test set).
-`n_corrupted_in_train` is how many wrong labels were in the training set, computed from the clean split —
-it is the ground truth for the "did cleaning remove the right examples" analysis.
+`n_corrupted_in_train` is how many corrupted rows (wrong label or injected SVHN image) were in the training set —
+the ground truth for the "did cleaning remove the right examples" analysis. `metrics.json → hparams` records the
+learning rate, weight decay etc. actually used. Tuning runs go to `results_tuning/` and never write `test_acc`.
 
 After a run:
 
@@ -231,12 +291,13 @@ After a run:
 
 ---
 
-## 6. Rules that keep the comparison fair
+## 7. Rules that keep the comparison fair
 
 1. **Fixed budget.** `custom_cnn.yaml` and `resnet18.yaml` are tuned once on the clean validation split and then frozen.
    If they ever change, every run of that model has to be repeated.
 2. **Validation decides, test reports.** Never choose a setting by looking at test accuracy.
-3. **Paired seeds.** Three dataset seeds × matching training seed; results are reported as mean ± std over the three.
+3. **Paired seeds.** Three dataset seeds × matching training seed, and the clean baseline with the same three seeds;
+   results are reported as mean ± std over the three.
 4. **Commit before a real run.** The log records the commit; a run from uncommitted code cannot be reproduced.
 5. **Big files stay on Drive.** `data/`, `results/<run>/` and model checkpoints are git-ignored (GitHub rejects files over 100 MB).
 6. **Branch → pull request → main.** `main` must always run; work on `feature/...` branches.

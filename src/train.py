@@ -103,9 +103,12 @@ def run(cfg: dict, run_dir, log=print) -> dict:
             f"val_acc={val['acc']:.4f}  lr={rec['lr']:.5f}  ({rec['epoch_time_s']}s)")
 
     # Final-epoch model is THE model of the run (fixed budget, no early stopping on test).
-    test = evaluate(model, test_loader, device)
+    # skip_test=True (hyper-parameter tuning) never touches the test set at all.
+    skip_test = bool(cfg.get("skip_test", False))
+    test = None if skip_test else evaluate(model, test_loader, device)
     runtime = time.time() - t0
-    np.save(run_dir / "test_preds.npy", test["preds"])
+    if test is not None:
+        np.save(run_dir / "test_preds.npy", test["preds"])
     save_json(history, run_dir / "history.json")
     if cfg.get("save_checkpoint"):
         torch.save(model.state_dict(), run_dir / "model.pt")
@@ -115,12 +118,15 @@ def run(cfg: dict, run_dir, log=print) -> dict:
         "epochs": epochs, "train_dir": info["train_dir"], "train_size": info["train_size"],
         "train_size_full": info["train_size_full"], "valid_size": info["valid_size"], "test_size": info["test_size"],
         "n_corrupted_in_train": info["n_corrupted_in_train"], "dataset_metadata": info["metadata"],
-        "val_acc_final": history[-1]["val_acc"] if history else None, "val_acc_best": best_val,
-        "best_epoch": best_epoch, "test_acc": test["acc"], "test_loss": test["loss"],
-        "test_per_class_acc": per_class_accuracy(test["preds"], test["labels"]),
-        "runtime_s": round(runtime, 1),
+        "val_acc_final": history[-1]["val_acc"], "val_acc_best": best_val, "best_epoch": best_epoch,
+        "test_acc": None if test is None else test["acc"], "test_loss": None if test is None else test["loss"],
+        "test_per_class_acc": None if test is None else per_class_accuracy(test["preds"], test["labels"]),
+        "skip_test": skip_test, "runtime_s": round(runtime, 1),
+        "hparams": {k: cfg.get(k) for k in ("lr", "weight_decay", "momentum", "nesterov", "optimizer",
+                                            "schedule", "batch_size", "augment")},
     }
     save_json(metrics, run_dir / "metrics.json")
+    test_txt = "test_acc=skipped" if test is None else f"test_acc={test['acc']:.4f}"
     log(f"DONE  val_acc_final={metrics['val_acc_final']:.4f}  val_acc_best={best_val:.4f} (epoch {best_epoch})  "
-        f"test_acc={test['acc']:.4f}  runtime={runtime:.0f}s")
+        f"{test_txt}  runtime={runtime:.0f}s")
     return metrics

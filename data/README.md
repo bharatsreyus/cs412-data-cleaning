@@ -26,7 +26,19 @@ data/
         └── random/                                               {train_batch, metadata.json}
 ```
 
-`detectors/`, `pred_probs.npy` and `detector_config.json` are NOT needed for training.
+SVHN-injection datasets (same Drive folder, different naming):
 
-Tracker IDs map to folders like this: `LN-<rate>-S<k>` -> `noise_<rate>/seed_<k-1>`
-(S1 = seed_0, S2 = seed_1, S3 = seed_2).
+```
+data/
+└── CIFAR-10-Label_Noise-ALL/
+    ├── Corrupted Datasets - SVHN/seed0_rate0.1/                 {train_batch, corruption_metadata.json, corruption_info.npz}
+    ├── Cleaned Datasets - SVHN/seed0_rate0.1/                   {train_batch, report.json, removed_idx.npy}
+    └── Cleaned Datasets - SVHN/random_removal/seed0_rate0.1/    {train_batch, report.json, removed_idx.npy}
+```
+
+`detectors/`, `pred_probs.npy` and `detector_config.json` are NOT needed for training. For SVHN cleaned/random
+sets keep the corrupted sibling folder too: its `corruption_info.npz` holds the ground truth.
+
+Tracker IDs map to folders like this: `LN-<rate>-S<k>` -> `noise_<rate>/seed_<k-1>`,
+`SVHN-<rate>-S<k>` -> `seed<k-1>_rate0.<rate/10>` (S1 = seed 0, S2 = seed 1, S3 = seed 2).
+`python scripts\run_all.py --dry_run` lists exactly which folders are still missing locally.
