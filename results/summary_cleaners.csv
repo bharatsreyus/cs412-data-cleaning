@@ -1,0 +1,5 @@
+dataset_id,cleaner,train_size,n_corrupted,removed,corrupted_removed,clean_removed,precision,recall,corrupted_left,corrupted_left_random
+LN-10-S1,Cleanlab,40000,4000,6451,3654,2797,0.5664238102619749,0.9135,346,3367
+LN-30-S1,Cleanlab,40000,12000,14579,11196,3383,0.7679539063035874,0.933,804,7707
+SVHN-10-S1,Isolation Forest,40000,4000,4000,2641,1359,0.66025,0.66025,1359,3608
+SVHN-30-S1,Isolation Forest,40000,12000,12000,7746,4254,0.6455,0.6455,4254,8328

@@ -187,6 +187,23 @@ def test_tuning_summaries_match_frozen_configs():
             f"{model}.yaml does not hold the tuning winner lr={rows[0]['lr']} wd={rows[0]['weight_decay']}"
 
 
+def test_analyze_results_tables():
+    """results.csv rows map back to tracker runs; tables are internally consistent."""
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    from analyze_results import cleaner_table, condition_table, load_rows
+
+    rows = load_rows(REPO_ROOT / "results" / "results.csv")
+    assert rows and all(r["run_id"].startswith("RUN-") for r in rows)
+    by_id = {r["run_id"]: r for r in rows}
+    if "RUN-03" in by_id:
+        assert (by_id["RUN-03"]["model"], by_id["RUN-03"]["condition"], by_id["RUN-03"]["variant"]) == ("custom_cnn", "LN-10", "cleaned")
+    for c in condition_table(rows):
+        if c["cleaned"] and c["corrupted"] and c["d_clean"]:
+            assert abs(c["d_clean"]["mean"] - (c["cleaned"]["mean"] - c["corrupted"]["mean"])) < 1e-9 or c["cleaned"]["n"] > 1
+    for k in cleaner_table(rows):
+        assert 0 <= k["precision"] <= 1 and 0 <= k["recall"] <= 1 and k["removed"] >= k["corrupted_removed"]
+
+
 # ---- torch tests ----------------------------------------------------------------------------
 def test_models_output_shape_and_size():
     torch = pytest.importorskip("torch")

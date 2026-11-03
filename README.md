@@ -303,11 +303,24 @@ epochs, val_acc_final, val_acc_best, best_epoch, test_acc, n_corrupted_in_train,
 the ground truth for the "did cleaning remove the right examples" analysis. `metrics.json → hparams` records the
 learning rate, weight decay etc. actually used. Tuning runs go to `results_tuning/` and never write `test_acc`.
 
-After a run:
+After a batch of runs:
 
-1. Commit `results/results.csv` (small) and push.
-2. Copy the run folder to Drive (proposed location, to be agreed with the team: `CS412 Project Datasets/results/<RUN-ID>/`); run folders are git-ignored.
-3. In the tracker's Training sheet, fill the row: Training seed, Validation accuracy, Test accuracy, Status → TRUE.
+1. Runs on Colab write to Drive (`My Drive/cs412-results/`): the run folders stay there (git-ignored), and
+   `cs412-results/results.csv` is copied over `results/results.csv` in the repo and committed — that file is the
+   source of truth for every number in the report.
+2. In the tracker's Training sheet, fill the row: Training seed, Validation accuracy, Test accuracy, Status → TRUE.
+3. Regenerate the summary tables and figures (the Analyze step):
+
+```
+python scripts\analyze_results.py                 # reads results\results.csv
+python scripts\analyze_results.py --seeds 1       # only some seeds
+```
+
+It maps every run ID back to (model, dataset, variant, seed) through `src/runs.py`, prints two markdown tables
+(test accuracy of corrupted / cleaned / random per model and corruption, with cleaned − corrupted and
+cleaned − random; and per dataset the cleaner's precision / recall from `n_corrupted_in_train`), writes
+`results/summary_by_condition.csv`, `results/summary_cleaners.csv` and `results/figures/`. With more than one
+seed per cell everything becomes mean ± std over seeds.
 
 ---
 
