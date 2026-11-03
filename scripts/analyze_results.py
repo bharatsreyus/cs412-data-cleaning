@@ -349,7 +349,7 @@ def main(argv=None) -> int:
         print("no usable rows")
         return 1
     seeds = sorted({r["seed"] for r in rows})
-    n_seeds_txt = f"seed {seeds[0]}" if len(seeds) == 1 else f"mean ± std over seeds {seeds}"
+    n_seeds_txt = f"seed {seeds[0]}" if len(seeds) == 1 else f"mean ± std over {len(seeds)} seeds"
     print(f"{len(rows)} runs, seeds {seeds}, models {sorted({r['model'] for r in rows})}")
 
     cond_rows = condition_table(rows)
@@ -362,8 +362,8 @@ def main(argv=None) -> int:
         plt = setup_matplotlib()
         fig_dir = out_dir / "figures"
         fig_dir.mkdir(exist_ok=True)
-        subtitle = (f"final-epoch model, fixed budget per model, {n_seeds_txt}; "
-                    "cleaned = Cleanlab (label noise) / Isolation Forest (SVHN); random = same number of rows removed at random")
+        subtitle = (f"final-epoch model, fixed budget per model, {n_seeds_txt}; cleaned = Cleanlab (label noise) / "
+                    "Isolation Forest (SVHN);\nrandom removal = the same number of rows removed at random (control)")
         fig_test_acc(plt, cond_rows, fig_dir, subtitle)
         fig_cleaning_effect(plt, cond_rows, fig_dir, subtitle)
         fig_cleaner_quality(plt, cleaner_rows, fig_dir)

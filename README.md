@@ -37,12 +37,17 @@ cs412-data-cleaning/
 │   ├── run_experiment.py     THE entry point: one command = one tracker run
 │   ├── run_all.py            resumable queue over the whole run table (skips finished runs)
 │   ├── tune.py               hyper-parameter grid on the validation set, test never touched
+│   ├── plot_tuning.py        tuning figures from results_tuning/summary_*.csv
+│   ├── analyze_results.py    tables + figures from results/results.csv (mean ± std over seeds)
 │   └── inspect_batch.py      prints what is inside a batch file (no torch needed)
 ├── tests/test_smoke.py       quick tests, no data needed
-├── notebooks/colab_runner.ipynb   runs the same script on a Colab GPU
+├── notebooks/
+│   ├── colab_runner.ipynb         annotated template: Drive shortcut, GPU runtime, token secret, every cell explained
+│   └── CS412-Runner_Manual.ipynb  the notebook actually used for the tuning grid and all 78 runs (outputs cleared)
+├── report/                   paste-ready report sections written from the committed results
 ├── data/                     your local copy of the Drive folder  (git-ignored)
-├── results/                  one folder per run + results.csv    (run folders git-ignored, results.csv committed)
-└── results_tuning/           same layout for the tuning grid        (git-ignored except the summary csv)
+├── results/                  one folder per run + results.csv, summary_*.csv, figures/   (run folders git-ignored)
+└── results_tuning/           same layout for the tuning grid: summary_*.csv and figures/ committed
 ```
 
 Experiment logic lives in `src/`, experiment *settings* live in `configs/`. To run a different
@@ -264,16 +269,21 @@ Example: RUN-52 = ResNet-18, LN-30-S2, cleaned →
 
 ### 5.5 On a GPU (Colab)
 
-Open `notebooks/colab_runner.ipynb` in Colab with a GPU runtime. It mounts Drive, clones this repo and runs
-the **same** `run_experiment.py` with two extra flags:
+Two notebooks in `notebooks/`: `colab_runner.ipynb` is the annotated template (read its first cell for the
+one-time setup: Drive shortcut, GPU runtime, `GITHUB_TOKEN` secret); `CS412-Runner_Manual.ipynb` is the one that
+actually produced `results_tuning/` and all 78 rows of `results/results.csv` — open that one to repeat a run.
+Both mount Drive, clone this repo and run the **same** scripts with two extra flags:
 
 ```
 --data_root "/content/drive/MyDrive/CS412 Project Datasets"      # the shared folder (add it to My Drive as a shortcut first)
 --results_dir "/content/drive/MyDrive/cs412-results"             # so run folders survive the Colab session
 ```
 
-Nothing else changes between a laptop and a GPU. Rough cost per run at the current budget: on a T4
-Custom CNN ~3 min, ResNet-18 ~7–10 min; on a GTX 1650 Ti laptop ~10 and ~20 min. **On Windows, PyPI installs
+Data is copied to the Colab disk first (`cp -rn` of the split and of `CIFAR-10-Label_Noise-ALL` into
+`/content/data`, a few minutes) because reading pickles straight from Drive is slow. Nothing else changes between
+a laptop and a GPU. Cost per run at the frozen budgets: on the Colab GPU we were given (RTX PRO 6000 class)
+Custom CNN ~0.5 min and ResNet-18 ~1 min, i.e. ~20 min per seed and ~1 h for all 78 runs; on a T4 about 4–5× that;
+on a GTX 1650 Ti laptop ~10 and ~20 min per run. **On Windows, PyPI installs
 the CPU-only torch** — install the CUDA build or every run is 20× slower:
 `python -m pip uninstall -y torch` then `python -m pip install torch --index-url https://download.pytorch.org/whl/cu126`.
 
@@ -321,6 +331,11 @@ It maps every run ID back to (model, dataset, variant, seed) through `src/runs.p
 cleaned − random; and per dataset the cleaner's precision / recall from `n_corrupted_in_train`), writes
 `results/summary_by_condition.csv`, `results/summary_cleaners.csv` and `results/figures/`. With more than one
 seed per cell everything becomes mean ± std over seeds.
+
+The written-up versions of these numbers live in `report/`: `midterm_tuning_section.md` (how the budgets were
+chosen, Figures 1–3 from `results_tuning/figures/`) and `midterm_results_section.md` (all 78 runs, the two tables
+above, findings, figure captions for `results/figures/`). They are drafts to paste into the report; the numbers in
+them come from the committed CSVs, so re-run the scripts and re-check them if `results.csv` changes.
 
 ---
 
