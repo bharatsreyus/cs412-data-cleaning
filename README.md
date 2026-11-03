@@ -154,6 +154,26 @@ Then: write the winning `lr` / `weight_decay` into the config, commit (`Freeze c
 val 0.87xx`), and do not touch it again — if a budget changes later, every run of that model must be repeated.
 Keep `results_tuning/summary_<model>.csv` for the report. Completed tuning runs are skipped on re-run.
 
+Figures for the report (heat-map of the grid, ranked runs, training curves of the winners) come from the
+summary files:
+
+```
+python scripts\plot_tuning.py                      # reads results_tuning\, writes results_tuning\figures\
+!python scripts/plot_tuning.py --results_dir /content/drive/MyDrive/cs412-results/tuning   # in Colab
+```
+
+(Needs `matplotlib`, in `requirements.txt`. The training-curve figure also needs the winners'
+`results_tuning/<run_id>/history.json`; without it the other two figures are still produced.)
+
+**Result (Colab, 2 Nov 2026, seed 1, 30 epochs, validation accuracy at the final epoch):**
+
+| model | lr 0.02 / wd 5e-4 | lr 0.02 / wd 1e-3 | lr 0.05 / wd 5e-4 | lr 0.05 / wd 1e-3 | lr 0.1 / wd 5e-4 | lr 0.1 / wd 1e-3 | frozen |
+|---|---|---|---|---|---|---|---|
+| Custom CNN | 89.88 | 90.28 | 90.70 | 91.26 | **91.55** | 91.34 | lr 0.1, wd 5e-4 |
+| ResNet-18 | 91.77 | 92.51 | 92.06 | **93.05** | 91.75 | 92.01 | lr 0.05, wd 1e-3 |
+
+Both winners peak at epoch 29–30, so the 30-epoch budget is long enough and final-epoch accuracy is what we report.
+
 ---
 
 ## 5. Running experiments

@@ -16,6 +16,7 @@ results/*
 !results/results.csv
 results_tuning/*
 !results_tuning/summary_*.csv
+!results_tuning/figures/
 *.pt
 *.pth
 *.npy

@@ -174,6 +174,19 @@ def test_configs_load_and_csv(tmp_path):
     assert lines[0].startswith("run_id,") and len(lines) == 3 and lines[1].startswith("X,")
 
 
+def test_tuning_summaries_match_frozen_configs():
+    """The committed tuning summaries must agree with the lr / weight_decay frozen in the configs."""
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    from plot_tuning import read_summary
+
+    for model in ("custom_cnn", "resnet18"):
+        rows = read_summary(REPO_ROOT / "results_tuning" / f"summary_{model}.csv")
+        cfg = load_config(REPO_ROOT / "configs" / f"{model}.yaml")
+        assert len(rows) == 6 and rows[0]["val_acc_final"] >= rows[-1]["val_acc_final"]
+        assert (cfg["lr"], cfg["weight_decay"]) == (rows[0]["lr"], rows[0]["weight_decay"]), \
+            f"{model}.yaml does not hold the tuning winner lr={rows[0]['lr']} wd={rows[0]['weight_decay']}"
+
+
 # ---- torch tests ----------------------------------------------------------------------------
 def test_models_output_shape_and_size():
     torch = pytest.importorskip("torch")

@@ -5,3 +5,4 @@ torch
 numpy
 pyyaml
 pytest
+matplotlib

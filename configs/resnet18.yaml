@@ -15,10 +15,10 @@ test_subset: null
 epochs: 30
 batch_size: 128
 optimizer: sgd
-lr: 0.1
+lr: 0.05         # frozen 2 Nov 2026 from results_tuning/summary_resnet18.csv (val 0.9305)
 momentum: 0.9
 nesterov: true
-weight_decay: 0.0005
+weight_decay: 0.001
 schedule: cosine
 augment: true
 amp: true

@@ -15,7 +15,7 @@ test_subset: null
 epochs: 30
 batch_size: 128
 optimizer: sgd
-lr: 0.05
+lr: 0.1          # frozen 2 Nov 2026 from results_tuning/summary_custom_cnn.csv (val 0.9155)
 momentum: 0.9
 nesterov: true
 weight_decay: 0.0005
