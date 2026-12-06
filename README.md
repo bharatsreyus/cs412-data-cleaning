@@ -32,14 +32,15 @@ The only thing that differs between the four runs is the data, so any difference
 
 ```mermaid
 flowchart LR
-    A[clean CIFAR-10<br/>40,000 images] -->|add 10 % or 30 %<br/>wrong labels / SVHN images| B[corrupted]
-    B -->|Cleanlab or<br/>Isolation Forest removes<br/>the rows it flags| C[cleaned]
-    B -->|remove the same<br/>number of rows,<br/>picked at random| D[random removal]
-    A --> T((train model,<br/>same recipe))
+    V[10,000 validation images<br/>to tune the training parameters] -.-> T
+    A[clean CIFAR-10<br/>40,000 training images] -->|add 10 % or 30 %<br/>wrong labels / SVHN images| B[corrupted]
+    B -->|Cleanlab or Isolation Forest<br/>removes the rows it flags| C[cleaned]
+    B -->|remove the same number<br/>of rows, picked at random| D[random removal]
+    A --> T
     B --> T
     C --> T
     D --> T
-    T --> E[test accuracy on the<br/>untouched 10,000 test images]
+    T((train the model<br/>identical settings<br/>for every run)) --> E[score: accuracy on the<br/>untouched 10,000 test images]
 ```
 
 | Training set | What it is | What it tells us |
@@ -53,7 +54,17 @@ Reading the results: cleaning **helped** only if *cleaned* beats *corrupted*. Be
 tool picked better rows than chance — it can do that and still hurt (this is what happens with Isolation Forest).
 
 Everything is repeated with six dataset seeds (six independent corruptions of the same clean set), so every number
-is a mean over six runs with its spread. 2 models × (6 clean baselines + 24 corrupted datasets × 3 versions) = **156 runs**.
+is a mean over six runs with its spread. That is where the 156 runs come from:
+
+| Training data | versions trained | seeds | runs per model |
+|---|---|---|---|
+| clean | 1 | 6 | 6 |
+| label noise 10 % | 3 (corrupted, cleaned, random removal) | 6 | 18 |
+| label noise 30 % | 3 | 6 | 18 |
+| SVHN injection 10 % | 3 | 6 | 18 |
+| SVHN injection 30 % | 3 | 6 | 18 |
+| **per model** | | | **78** |
+| **× 2 models (Custom CNN, ResNet-18)** | | | **156** |
 
 ## Results
 
@@ -108,7 +119,7 @@ python scripts\run_all.py --dry_run            # lists what would run, nothing s
 python scripts\run_all.py --seeds 1 2 3        # every run for those seeds
 ```
 
-- `--config` chooses the model and its training recipe (see below). Never pass `--epochs` or change the recipe for a real run.
+- `--config` chooses the model and its training settings (see *How the comparison is kept fair*). Never pass `--epochs` or change the settings for a real run.
 - The training seed is the dataset's seed number (`S2` → `--seed 2`), so the three versions of one dataset are trained
   with the same seed and can be compared pair-wise. The clean baseline is trained once per seed (`RUN-01`, `RUN-01-S2`, …).
 - Run IDs: `RUN-01` / `RUN-38` are the CNN / ResNet-18 clean baselines; `RUN-02…37` / `RUN-39…74` are the twelve
@@ -141,8 +152,8 @@ cs412-data-cleaning/
 │
 ├── configs/                  training settings, one file per model
 │   ├── debug.yaml              tiny smoke test
-│   ├── custom_cnn.yaml         the recipe used for every Custom CNN run
-│   └── resnet18.yaml           the recipe used for every ResNet-18 run
+│   ├── custom_cnn.yaml         the settings used for every Custom CNN run
+│   └── resnet18.yaml           the settings used for every ResNet-18 run
 │
 ├── src/                      the code
 │   ├── batches.py              reads the batch files, maps a dataset name to its Drive folder, finds the bad rows
@@ -156,7 +167,7 @@ cs412-data-cleaning/
 ├── scripts/                  commands you run
 │   ├── run_experiment.py       one run
 │   ├── run_all.py              all runs, resumable
-│   ├── tune.py                 the hyper-parameter search that chose the recipes
+│   ├── tune.py                 the search that chose the learning rate and weight decay
 │   ├── analyze_results.py      tables and figures
 │   ├── export_results_xlsx.py  spreadsheet
 │   ├── plot_tuning.py          tuning figures
@@ -172,14 +183,14 @@ cs412-data-cleaning/
 
 ## How the comparison is kept fair
 
-**Same recipe for every run.** A "recipe" is everything about *how* a model is trained: 30 epochs, batch size 128,
-SGD with momentum, a cosine learning-rate schedule, random crops and flips, plus a learning rate and weight decay.
-We chose the learning rate and weight decay once per model, by trying a small grid on the clean data and picking the
-best **validation** accuracy (`results_tuning/`). After that the recipe is frozen in `configs/` and never changes —
-a test fails if it does. Because every run uses the same recipe, a better or worse test accuracy can only come
-from the training data.
+**Identical training settings for every run.** The settings are everything about *how* a model is trained:
+30 epochs, batch size 128, SGD with momentum, a cosine learning-rate schedule, random crops and flips, plus a
+learning rate and a weight decay. We chose the learning rate and weight decay once per model, by trying a small grid
+on the clean data and picking the best **validation** accuracy (`results_tuning/`). After that the settings are
+written into `configs/` and never change — a test fails if they do. Because every run uses the same settings, a
+better or worse test accuracy can only come from the training data.
 
-**Validation decides, test reports.** All choices (the recipe, which epoch to report) were made on the validation
+**Validation decides, test reports.** All choices (the training settings, which epoch to report) were made on the validation
 split. The test set is touched exactly once per run, after the last epoch, and never used to pick anything.
 
 **Paired seeds.** The corrupted, cleaned and random-removal versions of a dataset are trained with the same seed,
