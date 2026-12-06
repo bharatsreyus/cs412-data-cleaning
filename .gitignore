@@ -15,6 +15,7 @@ results/*
 !results/.gitkeep
 !results/results.csv
 !results/summary_*.csv
+!results/results_summary.xlsx
 !results/figures/
 results_tuning/*
 !results_tuning/summary_*.csv

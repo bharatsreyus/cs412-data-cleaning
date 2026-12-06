@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import Dataset
 
-from .batches import ground_truth_mask, load_batch, read_metadata, subset_indices, summarize_metadata
+from .batches import ground_truth_mask, load_batch, read_metadata, resolve_train_dir, subset_indices, summarize_metadata
 
 CIFAR_MEAN = torch.tensor([0.4914, 0.4822, 0.4465]).view(3, 1, 1)
 CIFAR_STD = torch.tensor([0.2470, 0.2435, 0.2616]).view(3, 1, 1)
@@ -41,7 +41,7 @@ def build_datasets(cfg: dict):
     """Load train/valid/test for a config. Returns (datasets dict, info dict for the results log)."""
     root = Path(cfg["data_root"])
     split_dir = root / cfg["split_dir"]
-    train_dir = root / cfg["train_dir"]
+    train_dir = resolve_train_dir(root, cfg["train_dir"])
     seed = int(cfg.get("seed", 0))
 
     x_tr, y_tr, _ = load_batch(train_dir / "train_batch")

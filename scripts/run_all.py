@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Resumable queue over the whole run table (tracker RUN-01..RUN-74 + extra baseline seeds).
+"""Resumable queue over the whole run table (RUN-01..RUN-146 + extra baseline seeds; 156 runs, see src/runs.py).
 
   python scripts/run_all.py --dry_run                              # list everything, nothing runs
   python scripts/run_all.py --seeds 1                              # the complete seed-1 grid (26 + 2 baselines)
@@ -7,6 +7,7 @@
   python scripts/run_all.py --seeds 1 --models resnet18 --data_root "/content/drive/MyDrive/CS412 Project Datasets" \
          --results_dir "/content/drive/MyDrive/cs412-results"      # ... Colab takes the ResNet half
   python scripts/run_all.py --families LN --seeds 1 2 3            # only label-noise datasets
+  python scripts/run_all.py --seeds 4 5 6                          # the second batch of datasets (final report)
 
 Rules the queue follows:
   * a run whose <results_dir>/<run_id>/metrics.json exists is DONE and skipped -> re-running the command
@@ -28,7 +29,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from src.batches import FAMILIES, VARIANTS  # noqa: E402
-from src.runs import MODELS, all_runs, seed_major, select_runs  # noqa: E402
+from src.batches import resolve_train_dir  # noqa: E402
+from src.runs import BASELINE_SEEDS, MODELS, all_runs, seed_major, select_runs  # noqa: E402
 from src.utils import load_config, now_iso  # noqa: E402
 
 RUN_SCRIPT = REPO_ROOT / "scripts" / "run_experiment.py"
@@ -38,12 +40,12 @@ STATUS_COLUMNS = ["timestamp", "run_id", "model", "dataset_id", "variant", "seed
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--models", nargs="+", choices=[m[0] for m in MODELS])
-    p.add_argument("--seeds", nargs="+", type=int, choices=[1, 2, 3])
+    p.add_argument("--seeds", nargs="+", type=int, choices=list(BASELINE_SEEDS))
     p.add_argument("--families", nargs="+", choices=list(FAMILIES) + ["CLEAN"], help="LN, SVHN and/or CLEAN (baselines)")
     p.add_argument("--variants", nargs="+", choices=list(VARIANTS) + ["clean"])
     p.add_argument("--only", nargs="+", metavar="RUN-ID", help="explicit run ids, e.g. RUN-01 RUN-40")
-    p.add_argument("--baseline_seeds", nargs="+", type=int, default=[1, 2, 3],
-                   help="training seeds for the clean baselines (RUN-01, RUN-01-S2, ...). Default 1 2 3")
+    p.add_argument("--baseline_seeds", nargs="+", type=int, default=list(BASELINE_SEEDS),
+                   help="training seeds for the clean baselines (RUN-01, RUN-01-S2, ...). Default 1..6")
     p.add_argument("--data_root", help="override data_root for every run (e.g. the Drive mount on Colab)")
     p.add_argument("--results_dir", default="results")
     p.add_argument("--max_runs", type=int, help="stop after this many runs were executed (not counting skips)")
@@ -63,7 +65,7 @@ def main(argv=None) -> int:
     for r in runs:
         if (results_dir / r.run_id / "metrics.json").exists():
             done.append(r)
-        elif not (data_roots[r.model] / r.train_dir / "train_batch").exists():
+        elif not (resolve_train_dir(data_roots[r.model], r.train_dir) / "train_batch").exists():
             missing.append(r)
         else:
             todo.append(r)

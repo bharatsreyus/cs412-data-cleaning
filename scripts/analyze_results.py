@@ -23,7 +23,7 @@ import csv
 import sys
 from collections import defaultdict
 from pathlib import Path
-from statistics import mean, pstdev
+from statistics import mean, stdev
 
 import numpy as np
 
@@ -76,11 +76,35 @@ def load_rows(results_csv: Path, seeds=None) -> list[dict]:
     return rows
 
 
+# two-sided 97.5 % quantile of Student's t, by degrees of freedom (n - 1); enough for up to 10 seeds
+T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228}
+
+
 def agg(values):
+    """mean, sample std over seeds (what the tables show as ±; ddof = 1, same as Excel's STDEV) and a 95 %
+    t-interval half-width of the mean (ci95 = t_{0.975, n-1} * std / sqrt(n)); ci95 is None with one value."""
     values = list(values)
     if not values:
         return None
-    return {"mean": mean(values), "std": pstdev(values) if len(values) > 1 else 0.0, "n": len(values)}
+    n = len(values)
+    out = {"mean": mean(values), "std": stdev(values) if n > 1 else 0.0, "n": n, "ci95": None}
+    if n > 1:
+        out["ci95"] = T975.get(n - 1, 1.96) * out["std"] / n ** 0.5
+    return out
+
+
+def fmt_ci(a, pct=True):
+    """'+2.78 ± 0.31 [CI95 +2.01, +3.55]' for a paired difference; falls back to fmt() without a CI."""
+    if a is None:
+        return "-"
+    k = 100 if pct else 1
+    s = f"{a['mean'] * k:+.2f}"
+    if a["n"] > 1:
+        s += f" ± {a['std'] * k:.2f}"
+    if a.get("ci95") is not None:
+        lo, hi = (a["mean"] - a["ci95"]) * k, (a["mean"] + a["ci95"]) * k
+        s += f" [{lo:+.2f}, {hi:+.2f}]"
+    return s
 
 
 def fmt(a, pct=True, show_n=False):
@@ -117,9 +141,13 @@ def condition_table(rows):
             damage = None
             if clean and v["corrupted"]:
                 damage = {"mean": v["corrupted"]["mean"] - clean["mean"], "std": 0.0, "n": 1}
-            recovered = None
-            if damage and d_clean and damage["mean"] < 0 and d_clean["mean"] > 0:
-                recovered = d_clean["mean"] / (-damage["mean"])
+            # fraction of the lost accuracy recovered, per seed (paired with that seed's clean baseline), then averaged;
+            # negative = cleaning hurt
+            clean_by_seed = {r["seed"]: r["test_acc"] for r in cells.get((model, "clean", "clean"), [])}
+            fracs = [(s["cleaned"] - s["corrupted"]) / (clean_by_seed[k] - s["corrupted"])
+                     for k, s in by_seed.items()
+                     if "cleaned" in s and "corrupted" in s and k in clean_by_seed and clean_by_seed[k] > s["corrupted"]]
+            recovered = mean(fracs) if fracs else None
             out.append({"model": model, "model_label": model_label, "condition": cond, "clean": clean,
                         "corrupted": v["corrupted"], "cleaned": v["cleaned"], "random": v["random"],
                         "damage": damage, "d_clean": d_clean, "d_rand": d_rand, "recovered": recovered})
@@ -160,13 +188,16 @@ def print_markdown(cond_rows, cleaner_rows, n_seeds_txt):
             continue
         clean = rs[0]["clean"]
         print(f"**{model_label}** — clean baseline {fmt(clean)}\n")
-        print("| corruption | corrupted | cleaned | random removal | corrupted − clean | cleaned − corrupted | cleaned − random | damage recovered |")
+        print("| corruption | corrupted | cleaned | random removal | corrupted − clean | cleaned − corrupted [95% CI] | cleaned − random [95% CI] | damage recovered |")
         print("|---|---|---|---|---|---|---|---|")
         for r in rs:
-            rec = "none" if r["recovered"] is None else f"{r['recovered'] * 100:.0f}%"
+            rec = "-" if r["recovered"] is None else f"{r['recovered'] * 100:+.0f}%"
             print(f"| {CONDITION_LABEL[r['condition']]} | {fmt(r['corrupted'])} | {fmt(r['cleaned'])} | {fmt(r['random'])} | "
-                  f"{fmt(r['damage']):>6} | {fmt(r['d_clean'])} | {fmt(r['d_rand'])} | {rec} |")
+                  f"{fmt(r['damage']):>6} | {fmt_ci(r['d_clean'])} | {fmt_ci(r['d_rand'])} | {rec} |")
         print()
+    print("Paired differences are per seed (same dataset seed), ± = sample std over seeds, [..] = 95 % t-interval of the mean. "
+          "A positive cleaned − random only shows the cleaner picked better rows than chance; cleaning helped only if "
+          "cleaned − corrupted is positive. Negative 'damage recovered' = cleaning made things worse.\n")
     print("### Cleaner quality (what the cleaner removed from the corrupted training set)\n")
     print("| dataset | cleaner | corrupted rows | rows removed | corrupted removed | clean removed | precision | recall | corrupted left (cleaned / random) |")
     print("|---|---|---|---|---|---|---|---|---|")
@@ -182,15 +213,16 @@ def write_csvs(cond_rows, cleaner_rows, out_dir: Path):
         w = csv.writer(f)
         w.writerow(["model", "condition", "n_seeds", "clean_mean", "clean_std", "corrupted_mean", "corrupted_std",
                     "cleaned_mean", "cleaned_std", "random_mean", "random_std", "corrupted_minus_clean",
-                    "cleaned_minus_corrupted_mean", "cleaned_minus_corrupted_std", "cleaned_minus_random_mean",
-                    "cleaned_minus_random_std", "damage_recovered_frac"])
+                    "cleaned_minus_corrupted_mean", "cleaned_minus_corrupted_std", "cleaned_minus_corrupted_ci95",
+                    "cleaned_minus_random_mean", "cleaned_minus_random_std", "cleaned_minus_random_ci95",
+                    "damage_recovered_frac"])
         for r in cond_rows:
-            g = lambda a, k: "" if a is None else f"{a[k]:.4f}"  # noqa: E731
+            g = lambda a, k: "" if a is None or a.get(k) is None else f"{a[k]:.4f}"  # noqa: E731
             w.writerow([r["model"], r["condition"], r["cleaned"]["n"] if r["cleaned"] else 0,
                         g(r["clean"], "mean"), g(r["clean"], "std"), g(r["corrupted"], "mean"), g(r["corrupted"], "std"),
                         g(r["cleaned"], "mean"), g(r["cleaned"], "std"), g(r["random"], "mean"), g(r["random"], "std"),
-                        g(r["damage"], "mean"), g(r["d_clean"], "mean"), g(r["d_clean"], "std"),
-                        g(r["d_rand"], "mean"), g(r["d_rand"], "std"),
+                        g(r["damage"], "mean"), g(r["d_clean"], "mean"), g(r["d_clean"], "std"), g(r["d_clean"], "ci95"),
+                        g(r["d_rand"], "mean"), g(r["d_rand"], "std"), g(r["d_rand"], "ci95"),
                         "" if r["recovered"] is None else f"{r['recovered']:.4f}"])
     with open(out_dir / "summary_cleaners.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(cleaner_rows[0].keys()) if cleaner_rows else ["dataset_id"])
@@ -273,7 +305,7 @@ def fig_cleaning_effect(plt, cond_rows, out, subtitle):
         for j, (key, label, color) in enumerate([("d_clean", "cleaned − corrupted", COLOR["cleaned"]),
                                                  ("d_rand", "cleaned − random removal", COLOR["random"])]):
             vals = [rs[c][key]["mean"] * 100 if rs[c][key] else np.nan for c in conds]
-            errs = [rs[c][key]["std"] * 100 if rs[c][key] and rs[c][key]["n"] > 1 else 0 for c in conds]
+            errs = [rs[c][key]["ci95"] * 100 if rs[c][key] and rs[c][key].get("ci95") else 0 for c in conds]
             pos = x + (j - 0.5) * width
             ax.bar(pos, vals, width - 0.04, color=color, label=label,
                    yerr=errs if any(errs) else None, error_kw={"ecolor": INK, "capsize": 2, "lw": 1})
@@ -293,7 +325,8 @@ def fig_cleaning_effect(plt, cond_rows, out, subtitle):
         ax.margins(y=0.25)
     axes[0][0].set_ylabel("Δ test accuracy (points)")
     axes[0][0].legend(loc="upper right", frameon=False, fontsize=8.5)
-    fig.suptitle("Effect of cleaning: above zero = cleaning helped\n" + subtitle, fontsize=10, color=INK, x=0.01, ha="left")
+    fig.suptitle("Effect of cleaning, paired per seed; error bars = 95 % t-interval of the mean. "
+                 "Cleaning helped only where the left bar is above zero\n" + subtitle, fontsize=10, color=INK, x=0.01, ha="left")
     save(fig, out, "fig_results_cleaning_effect")
 
 

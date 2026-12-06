@@ -4,7 +4,7 @@
   python scripts/inspect_batch.py "data/CIFAR-10-Train-Valid-Split (also has original test_batch)/train_batch"
   python scripts/inspect_batch.py --dataset_id LN-10-S1 --variant cleaned
   python scripts/inspect_batch.py --dataset_id SVHN-10-S1 --variant random
-  python scripts/inspect_batch.py "data/CIFAR-10-Label_Noise-ALL/Corrupted Datasets/noise_10/seed_0"
+  python scripts/inspect_batch.py "data/CIFAR-10-Corrupted-ALL/Corrupted Datasets - CleanLab/noise_10/seed_0"
 
 Prints keys, shapes, label histogram and the sidecar metadata summary. For a corrupted / cleaned /
 random set it also counts how many corrupted rows are still in the set (ground truth: label diff

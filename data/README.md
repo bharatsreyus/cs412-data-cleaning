@@ -19,9 +19,9 @@ Add one label-noise dataset to test the corrupted / cleaned / random path (~330 
 
 ```
 data/
-└── CIFAR-10-Label_Noise-ALL/
-    ├── Corrupted Datasets/noise_10/seed_0/                       {train_batch, metadata.json}
-    └── Cleaned Datasets/noise_10/seed_0/clean_seed_4120123/
+└── CIFAR-10-Corrupted-ALL/
+    ├── Corrupted Datasets - CleanLab/noise_10/seed_0/             {train_batch, metadata.json}
+    └── Cleaned Datasets - CleanLab/noise_10/seed_0/clean_seed_4120123/
         ├── cleanlab/                                             {train_batch, metadata.json}
         └── random/                                               {train_batch, metadata.json}
 ```
@@ -30,7 +30,7 @@ SVHN-injection datasets (same Drive folder, different naming):
 
 ```
 data/
-└── CIFAR-10-Label_Noise-ALL/
+└── CIFAR-10-Corrupted-ALL/
     ├── Corrupted Datasets - SVHN/seed0_rate0.1/                 {train_batch, corruption_metadata.json, corruption_info.npz}
     ├── Cleaned Datasets - SVHN/seed0_rate0.1/                   {train_batch, report.json, removed_idx.npy}
     └── Cleaned Datasets - SVHN/random_removal/seed0_rate0.1/    {train_batch, report.json, removed_idx.npy}

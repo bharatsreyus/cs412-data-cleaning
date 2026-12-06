@@ -47,15 +47,37 @@ def make_fake_data_root(root: Path, n_train=64, n_valid=32, n_test=32):
 
 # ---- pure numpy tests ----------------------------------------------------------------------
 def test_tracker_path():
-    assert tracker_path("LN-10-S1", "corrupted") == "CIFAR-10-Label_Noise-ALL/Corrupted Datasets/noise_10/seed_0"
-    assert tracker_path("ln-30-s3", "cleaned").endswith("noise_30/seed_2/clean_seed_4120123/cleanlab")
+    assert tracker_path("LN-10-S1", "corrupted") == "CIFAR-10-Corrupted-ALL/Corrupted Datasets - CleanLab/noise_10/seed_0"
+    assert tracker_path("ln-30-s3", "cleaned") == "CIFAR-10-Corrupted-ALL/Cleaned Datasets - CleanLab/noise_30/seed_2/clean_seed_4120123/cleanlab"
     assert tracker_path("LN-30-S2", "random").endswith("noise_30/seed_1/clean_seed_4120123/random")
-    assert tracker_path("SVHN-10-S1", "corrupted") == "CIFAR-10-Label_Noise-ALL/Corrupted Datasets - SVHN/seed0_rate0.1"
-    assert tracker_path("SVHN-30-S2", "cleaned") == "CIFAR-10-Label_Noise-ALL/Cleaned Datasets - SVHN/seed1_rate0.3"
-    assert tracker_path("SVHN-30-S3", "random") == "CIFAR-10-Label_Noise-ALL/Cleaned Datasets - SVHN/random_removal/seed2_rate0.3"
-    for bad in ("LN-10-S1", "nope"), ("LN-20-S1", "cleaned"), ("XX-10-S1", "cleaned"), ("LN-10-S4", "cleaned"):
+    assert tracker_path("SVHN-10-S1", "corrupted") == "CIFAR-10-Corrupted-ALL/Corrupted Datasets - SVHN/seed0_rate0.1"
+    assert tracker_path("SVHN-30-S2", "cleaned") == "CIFAR-10-Corrupted-ALL/Cleaned Datasets - SVHN/seed1_rate0.3"
+    assert tracker_path("SVHN-30-S3", "random") == "CIFAR-10-Corrupted-ALL/Cleaned Datasets - SVHN/random_removal/seed2_rate0.3"
+    # second batch: S4..S6 = Drive seed_3..seed_5
+    assert tracker_path("LN-10-S4", "corrupted") == "CIFAR-10-Corrupted-ALL/Corrupted Datasets - CleanLab/noise_10/seed_3"
+    assert tracker_path("LN-30-S6", "cleaned").endswith("noise_30/seed_5/clean_seed_4120123/cleanlab")
+    assert tracker_path("SVHN-10-S5", "random") == "CIFAR-10-Corrupted-ALL/Cleaned Datasets - SVHN/random_removal/seed4_rate0.1"
+    for bad in ("LN-10-S1", "nope"), ("LN-20-S1", "cleaned"), ("XX-10-S1", "cleaned"), ("LN-10-S7", "cleaned"):
         with pytest.raises(ValueError):
             tracker_path(*bad)
+
+
+def test_resolve_train_dir_tolerates_other_clean_seed(tmp_path):
+    from src.batches import resolve_train_dir
+
+    rel = tracker_path("LN-10-S4", "cleaned")                 # .../seed_3/clean_seed_4120123/cleanlab
+    assert resolve_train_dir(tmp_path, rel) == tmp_path / rel  # nothing exists -> unresolved path back
+    other = tmp_path / "CIFAR-10-Label_Noise-ALL/Corrupted Datasets/noise_10/seed_3"     # legacy names (old local copy)
+    other.mkdir(parents=True)
+    alt = tmp_path / "CIFAR-10-Label_Noise-ALL/Cleaned Datasets/noise_10/seed_3/clean_seed_999/cleanlab"
+    alt.mkdir(parents=True)
+    assert resolve_train_dir(tmp_path, rel) == alt             # legacy names + unique clean_seed_* sibling
+    (alt.parent.parent / "clean_seed_1000").mkdir()
+    assert resolve_train_dir(tmp_path, rel) == tmp_path / rel  # ambiguous -> unresolved
+    assert resolve_train_dir(tmp_path, tracker_path("LN-10-S4", "corrupted")) == other   # legacy corrupted folder
+    new = tmp_path / "CIFAR-10-Corrupted-ALL/Corrupted Datasets - CleanLab/noise_10/seed_3"
+    new.mkdir(parents=True)
+    assert resolve_train_dir(tmp_path, tracker_path("LN-10-S4", "corrupted")) == new     # current names win
 
 
 def test_ground_truth_mask_svhn(tmp_path):
@@ -81,7 +103,18 @@ def test_ground_truth_mask_svhn(tmp_path):
 
 
 def test_run_table():
+    full = all_runs()
+    assert len(full) == 156                                  # 2 models x (6 baselines + 24 datasets x 3 variants)
+    assert len({r.run_id for r in full}) == 156              # no duplicate IDs across the two batches
+    by_full = {r.run_id: r for r in full}
+    assert (by_full["RUN-75"].model, by_full["RUN-75"].dataset_id, by_full["RUN-75"].variant, by_full["RUN-75"].seed) == ("custom_cnn", "LN-10-S4", "corrupted", 4)
+    assert (by_full["RUN-110"].model, by_full["RUN-110"].dataset_id, by_full["RUN-110"].variant) == ("custom_cnn", "SVHN-30-S6", "random")
+    assert (by_full["RUN-111"].model, by_full["RUN-111"].dataset_id, by_full["RUN-111"].variant) == ("resnet18", "LN-10-S4", "corrupted")
+    assert (by_full["RUN-146"].model, by_full["RUN-146"].dataset_id, by_full["RUN-146"].seed) == ("resnet18", "SVHN-30-S6", 6)
+    assert by_full["RUN-01-S6"].seed == 6 and by_full["RUN-38-S4"].model == "resnet18"
+    assert len(select_runs(full, seeds=[4, 5, 6])) == 78     # the second batch: 26 per seed
     runs = all_runs(baseline_seeds=(1, 2, 3))
+    runs = [r for r in runs if r.seed <= 3]
     assert len(runs) == 78                                   # 74 tracker rows + 2 extra baseline seeds per model
     by_id = {r.run_id: r for r in runs}
     assert by_id["RUN-01"].model == "custom_cnn" and by_id["RUN-01"].dataset_id is None and by_id["RUN-01"].seed == 1
@@ -93,7 +126,7 @@ def test_run_table():
     r = by_id["RUN-74"]
     assert (r.model, r.dataset_id, r.variant, r.seed) == ("resnet18", "SVHN-30-S3", "random", 3)
     assert by_id["RUN-52"].dataset_id == "LN-30-S2" and by_id["RUN-52"].variant == "cleaned"
-    assert len(all_runs(baseline_seeds=(1,))) == 74
+    assert len([r for r in all_runs(baseline_seeds=(1,)) if r.seed <= 3]) == 74
     seed1 = select_runs(runs, seeds=[1])
     assert len(seed1) == 26                                  # 13 per model: baseline + 4 datasets x 3 variants
     assert len(select_runs(runs, models=["custom_cnn"], families=["LN"], seeds=[1])) == 6

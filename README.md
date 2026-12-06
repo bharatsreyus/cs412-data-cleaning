@@ -99,10 +99,10 @@ data/
 Label-noise datasets, one folder per tracker ID (`LN-<rate>-S<k>` lives in `noise_<rate>/seed_<k-1>`):
 
 ```
-data/CIFAR-10-Label_Noise-ALL/
-├── Corrupted Datasets/noise_10/seed_0/                                 LN-10-S1 corrupted   {train_batch, metadata.json}
-├── Corrupted Datasets/noise_30/seed_2/                                 LN-30-S3 corrupted
-└── Cleaned Datasets/noise_10/seed_0/clean_seed_4120123/
+data/CIFAR-10-Corrupted-ALL/
+├── Corrupted Datasets - CleanLab/noise_10/seed_0/                       LN-10-S1 corrupted   {train_batch, metadata.json}
+├── Corrupted Datasets - CleanLab/noise_30/seed_2/                       LN-30-S3 corrupted
+└── Cleaned Datasets - CleanLab/noise_10/seed_0/clean_seed_4120123/
     ├── cleanlab/                                                       LN-10-S1 cleaned     {train_batch, metadata.json}
     └── random/                                                         LN-10-S1 random removal
 ```
@@ -111,7 +111,7 @@ SVHN-injection datasets live in the same Drive folder with their own naming (`SV
 `seed<k-1>_rate0.<rate/10>`):
 
 ```
-data/CIFAR-10-Label_Noise-ALL/
+data/CIFAR-10-Corrupted-ALL/
 ├── Corrupted Datasets - SVHN/seed0_rate0.1/              SVHN-10-S1 corrupted   {train_batch, corruption_metadata.json, corruption_info.npz}
 ├── Cleaned Datasets - SVHN/seed0_rate0.1/                SVHN-10-S1 cleaned     {train_batch, report.json, removed_idx.npy}
 └── Cleaned Datasets - SVHN/random_removal/seed0_rate0.1/ SVHN-10-S1 random removal
@@ -240,17 +240,20 @@ python scripts\run_all.py --dry_run                         # list what would ru
 python scripts\run_all.py --seeds 1                         # the seed-1 grid: 13 runs per model (midterm-report set)
 python scripts\run_all.py --seeds 1 --models custom_cnn     # laptop: CNN half      (Colab takes --models resnet18)
 python scripts\run_all.py --families LN --seeds 1 2 3       # label-noise datasets only
+python scripts\run_all.py --seeds 4 5 6                     # second batch of datasets (final report), 26 runs per seed
 ```
 
 Progress is appended to `results/queue_status.csv`; an ETA is printed once the first run of each model has finished.
 
-### 5.4 Run IDs (from the tracker's Training sheet)
+### 5.4 Run IDs
 
-Each dataset has three runs per model: **corrupted / cleaned / random removal**, in that order.
+Each dataset has three runs per model: **corrupted / cleaned / random removal**, in that order. The first batch
+(S1–S3) follows the tracker's Training sheet; the second batch (S4–S6, Drive folders `seed_3..seed_5`, added for the
+final report) continues the numbering. 156 runs in total: 2 models × (6 clean baselines + 24 datasets × 3 variants).
 
 | Dataset | Custom CNN | ResNet-18 |
 |---|---|---|
-| clean (unmodified split), seeds 1 / 2 / 3 | RUN-01 / RUN-01-S2 / RUN-01-S3 | RUN-38 / RUN-38-S2 / RUN-38-S3 |
+| clean (unmodified split), seeds 1 … 6 | RUN-01, RUN-01-S2 … RUN-01-S6 | RUN-38, RUN-38-S2 … RUN-38-S6 |
 | LN-10-S1 | RUN-02 / 03 / 04 | RUN-39 / 40 / 41 |
 | LN-10-S2 | RUN-05 / 06 / 07 | RUN-42 / 43 / 44 |
 | LN-10-S3 | RUN-08 / 09 / 10 | RUN-45 / 46 / 47 |
@@ -263,6 +266,10 @@ Each dataset has three runs per model: **corrupted / cleaned / random removal**,
 | SVHN-30-S1 | RUN-29 / 30 / 31 | RUN-66 / 67 / 68 |
 | SVHN-30-S2 | RUN-32 / 33 / 34 | RUN-69 / 70 / 71 |
 | SVHN-30-S3 | RUN-35 / 36 / 37 | RUN-72 / 73 / 74 |
+| LN-10-S4 / S5 / S6 | RUN-75–77 / 78–80 / 81–83 | RUN-111–113 / 114–116 / 117–119 |
+| LN-30-S4 / S5 / S6 | RUN-84–86 / 87–89 / 90–92 | RUN-120–122 / 123–125 / 126–128 |
+| SVHN-10-S4 / S5 / S6 | RUN-93–95 / 96–98 / 99–101 | RUN-129–131 / 132–134 / 135–137 |
+| SVHN-30-S4 / S5 / S6 | RUN-102–104 / 105–107 / 108–110 | RUN-138–140 / 141–143 / 144–146 |
 
 Example: RUN-52 = ResNet-18, LN-30-S2, cleaned →
 `--config configs\resnet18.yaml --run_id RUN-52 --seed 2 --dataset_id LN-30-S2 --variant cleaned`
@@ -279,7 +286,7 @@ Both mount Drive, clone this repo and run the **same** scripts with two extra fl
 --results_dir "/content/drive/MyDrive/cs412-results"             # so run folders survive the Colab session
 ```
 
-Data is copied to the Colab disk first (`cp -rn` of the split and of `CIFAR-10-Label_Noise-ALL` into
+Data is copied to the Colab disk first (`cp -rn` of the split and of `CIFAR-10-Corrupted-ALL` into
 `/content/data`, a few minutes) because reading pickles straight from Drive is slow. Nothing else changes between
 a laptop and a GPU. Cost per run at the frozen budgets: on the Colab GPU we were given (RTX PRO 6000 class)
 Custom CNN ~0.5 min and ResNet-18 ~1 min, i.e. ~20 min per seed and ~1 h for all 78 runs; on a T4 about 4–5× that;
@@ -331,6 +338,14 @@ It maps every run ID back to (model, dataset, variant, seed) through `src/runs.p
 cleaned − random; and per dataset the cleaner's precision / recall from `n_corrupted_in_train`), writes
 `results/summary_by_condition.csv`, `results/summary_cleaners.csv` and `results/figures/`. With more than one
 seed per cell everything becomes mean ± std over seeds.
+
+`±` is the sample standard deviation over seeds and `[lo, hi]` the 95 % t-interval of the mean of the paired
+difference. The same numbers as a spreadsheet for the team (raw runs + formulas for the paired differences,
+summaries and cleaner quality):
+
+```
+python scripts\export_results_xlsx.py           # results\results.csv -> results\results_summary.xlsx
+```
 
 The written-up versions of these numbers live in `report/`: `midterm_tuning_section.md` (how the budgets were
 chosen, Figures 1–3 from `results_tuning/figures/`) and `midterm_results_section.md` (all 78 runs, the two tables
